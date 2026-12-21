@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.vercel/
+__pycache__/
+.pytest_cache/
+pipeline/data/raw/*
+!pipeline/data/raw/.gitkeep
+.venv/
+.env.*
+!.env.example
+.DS_Store
+*.tsbuildinfo
+AI_PLAYBOOK.md

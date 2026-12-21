@@ -1,0 +1,59 @@
+{
+  "dashboard": {
+    "kpis": "SELECT (SELECT SUM(dc_ports) FROM stations WHERE network_group = 'Tesla') AS tesla_ports, (SELECT COUNT(*) FROM stations WHERE network_group = 'Tesla') AS tesla_sites, (SELECT ROUND(SUM(evs) / SUM(tesla_ports), 0) FROM state_summary) AS evs_per_tesla_port, (SELECT COUNT(*) FROM county_gap WHERE tesla_ports_50km = 0 AND est_evs >= 1000) AS uncovered_counties, (SELECT SUM(est_evs) FROM county_gap WHERE tesla_ports_50km = 0) AS evs_uncovered",
+    "growth": "SELECT year, MAX(CASE WHEN network_group = 'Tesla' THEN cumulative_ports END) AS tesla, MAX(CASE WHEN network_group = 'Other networks' THEN cumulative_ports END) AS other_networks FROM port_growth GROUP BY year ORDER BY year",
+    "states": "SELECT state, evs_per_dcfc_port, evs_per_tesla_port FROM state_summary WHERE all_dcfc_ports > 0 ORDER BY evs_per_dcfc_port DESC LIMIT 15",
+    "stations_map": "SELECT lat, lon, network_group, dc_ports, name FROM stations",
+    "distance_by_state": "SELECT state, ROUND(SUM(est_evs * nearest_tesla_km) / SUM(est_evs), 1) AS avg_km_to_supercharger FROM county_gap WHERE nearest_tesla_km < 999 AND est_evs > 0 GROUP BY state ORDER BY avg_km_to_supercharger DESC LIMIT 15",
+    "tesla_share_by_state": "SELECT state, ROUND(tesla_ports / all_dcfc_ports, 3) AS tesla_share FROM state_summary WHERE all_dcfc_ports >= 50 ORDER BY tesla_share LIMIT 15",
+    "ports_opened_by_year": "SELECT year, SUM(ports_opened) FILTER (WHERE network_group = 'Tesla') AS tesla, SUM(ports_opened) FILTER (WHERE network_group = 'Other networks') AS other_networks FROM port_growth WHERE year >= 2015 GROUP BY year ORDER BY year",
+    "access_by_county_size": "SELECT CASE WHEN population < 50000 THEN 'Rural (<50k)' WHEN population < 250000 THEN 'Small city (50k-250k)' WHEN population < 1000000 THEN 'Mid-size (250k-1M)' ELSE 'Large metro (1M+)' END AS county_size, COALESCE(ROUND(SUM(est_evs) FILTER (WHERE tesla_ports_50km = 0) / SUM(est_evs), 3), 0) AS share_no_supercharger, COALESCE(ROUND(SUM(est_evs) FILTER (WHERE all_ports_50km = 0) / SUM(est_evs), 3), 0) AS share_no_fast_charger FROM county_gap GROUP BY county_size ORDER BY MIN(population)"
+  },
+  "examples": [
+    {
+      "q": "Which states have the most EVs per Tesla fast-charging port?",
+      "sql": "SELECT state, evs, tesla_ports, evs_per_tesla_port FROM state_summary WHERE tesla_ports > 0 ORDER BY evs_per_tesla_port DESC LIMIT 15",
+      "chart": { "type": "bar", "x": "state", "y": ["evs_per_tesla_port"] }
+    },
+    {
+      "q": "How many DC fast ports did Tesla open each year compared to other networks?",
+      "sql": "SELECT year, SUM(ports_opened) FILTER (WHERE network_group = 'Tesla') AS tesla, SUM(ports_opened) FILTER (WHERE network_group = 'Other networks') AS other_networks FROM port_growth GROUP BY year ORDER BY year",
+      "chart": { "type": "bar", "x": "year", "y": ["tesla", "other_networks"] }
+    },
+    {
+      "q": "Which counties with at least 500 estimated EVs have no Supercharger within 50 km?",
+      "sql": "SELECT county, state, est_evs, nearest_tesla_km, all_ports_50km FROM county_gap WHERE est_evs >= 500 AND tesla_ports_50km = 0 ORDER BY est_evs DESC LIMIT 25",
+      "chart": { "type": "bar", "x": "county", "y": ["est_evs"] }
+    },
+    {
+      "q": "What share of DC fast ports does Tesla run in each state?",
+      "sql": "SELECT state, ROUND(tesla_ports / all_dcfc_ports, 3) AS tesla_share, all_dcfc_ports FROM state_summary WHERE all_dcfc_ports >= 50 ORDER BY tesla_share DESC LIMIT 20",
+      "chart": { "type": "bar", "x": "state", "y": ["tesla_share"] }
+    },
+    {
+      "q": "Which counties with at least 1,000 estimated EVs are farthest from a Supercharger?",
+      "sql": "SELECT county || ', ' || state AS county, est_evs, nearest_tesla_km FROM county_gap WHERE est_evs >= 1000 ORDER BY nearest_tesla_km DESC LIMIT 15",
+      "chart": { "type": "bar", "x": "county", "y": ["nearest_tesla_km"] }
+    },
+    {
+      "q": "How far is the average EV from the nearest Supercharger in each state?",
+      "sql": "SELECT state, ROUND(SUM(est_evs * nearest_tesla_km) / SUM(est_evs), 1) AS avg_km_to_supercharger, SUM(est_evs) AS evs FROM county_gap WHERE nearest_tesla_km < 999 AND est_evs > 0 GROUP BY state ORDER BY avg_km_to_supercharger DESC LIMIT 15",
+      "chart": { "type": "bar", "x": "state", "y": ["avg_km_to_supercharger"] }
+    },
+    {
+      "q": "In which states do other networks have more fast-charging ports than Tesla?",
+      "sql": "SELECT state, tesla_ports, all_dcfc_ports - tesla_ports AS other_ports, ROUND(tesla_ports / all_dcfc_ports, 3) AS tesla_share FROM state_summary WHERE all_dcfc_ports - tesla_ports > tesla_ports ORDER BY tesla_share LIMIT 25",
+      "chart": { "type": "bar", "x": "state", "y": ["tesla_ports", "other_ports"] }
+    },
+    {
+      "q": "In which years did other networks open more fast-charging ports than Tesla?",
+      "sql": "SELECT year, SUM(ports_opened) FILTER (WHERE network_group = 'Tesla') AS tesla, SUM(ports_opened) FILTER (WHERE network_group = 'Other networks') AS other_networks FROM port_growth GROUP BY year HAVING other_networks > tesla ORDER BY year",
+      "chart": { "type": "bar", "x": "year", "y": ["tesla", "other_networks"] }
+    },
+    {
+      "q": "Are rural EV owners less likely to have a Supercharger nearby than city EV owners?",
+      "sql": "SELECT CASE WHEN population < 50000 THEN 'Rural (<50k)' WHEN population < 250000 THEN 'Small city (50k-250k)' WHEN population < 1000000 THEN 'Mid-size (250k-1M)' ELSE 'Large metro (1M+)' END AS county_size, COUNT(*) AS counties, SUM(est_evs) AS evs, COALESCE(ROUND(SUM(est_evs) FILTER (WHERE tesla_ports_50km = 0) / SUM(est_evs), 3), 0) AS share_no_supercharger, COALESCE(ROUND(SUM(est_evs) FILTER (WHERE all_ports_50km = 0) / SUM(est_evs), 3), 0) AS share_no_fast_charger FROM county_gap GROUP BY county_size ORDER BY MIN(population)",
+      "chart": { "type": "bar", "x": "county_size", "y": ["share_no_supercharger", "share_no_fast_charger"] }
+    }
+  ]
+}
