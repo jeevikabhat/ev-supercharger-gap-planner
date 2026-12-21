@@ -13,14 +13,6 @@ An interactive React dashboard that ranks U.S. counties by unmet fast-charging d
 - The Supercharger network is busier than ever. Tesla's charging team reported average utilization of about **9-10 sessions per stall per day in 2026**, an all-time high. It has been handling peak-hour congestion with software (congestion fees, demand management) as well as new hardware.
 - Non-Tesla EVs now use the network too, so where capacity goes matters more each quarter.
 
-## Built for these teams
-
-| Tesla team | What they say they do | What this project shows |
-| --- | --- | --- |
-| Charging Data Modeling | Uses data to "inform planning, siting, timing, and optimization of Tesla's EV charging infrastructure" | County-level siting model with adjustable demand assumptions |
-| Energy Service Engineering - Infrastructure & Analytics | Analytics for "fleet availability across ... Supercharger" using SQL, Python, Tableau, Streamlit | SQL pipeline + self-serve dashboard |
-| Charging Network Planning | Bridges data science, field deployment and executives | A tool an executive can use: sliders, map and ranked list |
-
 ## What it does
 
 1. **Pipeline** (`pipeline/`): Python + DuckDB joins DOE charging stations, state EV registrations and Census county data. It computes ports within 50 km of every county (haversine distance in SQL) and EVs per port.
@@ -51,18 +43,33 @@ npm run dev                       # http://localhost:5173
 2. Add the environment variable `ANTHROPIC_API_KEY`, and set a monthly spend limit on the key in the Anthropic console.
 3. Deploy. `web/api/ask.ts` becomes the serverless AI endpoint automatically.
 
-## Design choices to talk about in interviews
+## Challenges
 
-- **SQL in the browser (DuckDB-WASM)**: no database server. The whole dashboard is a static site plus one small serverless function.
-- **AI that shows its work**: the model only writes SQL. Numbers always come from the query, never from the model, and the SQL is visible.
-- **Read-only guard**: generated SQL must be a single SELECT, checked before it runs.
-- **Assumptions are sliders, not hidden constants**: stall need depends on how often EVs fast-charge, so the user controls it.
-- **Stated limits**: county shortfalls overlap (neighboring counties share stations), and highway through-traffic is the obvious next input.
+- **The data sources moved.** NREL's API moved from developer.nrel.gov to developer.nlr.gov, and the AFDC EV registration data only comes as an Excel file with title rows above the table. The loader finds the header row and the data year itself, so the file can be saved unchanged.
+- **Where is a county?** My first version measured from each county's geographic center. For large western counties that point is in empty land: Washoe County, NV (Reno) looked 90 km from the nearest Supercharger. Switching to the Census population center, where people actually live, brought it to 2 km.
+- **Counting only Tesla's chargers overstated the gap.** Non-Tesla EVs can use other networks and Teslas can use NACS adapters, so ignoring competitors made the shortfall look nearly 6× bigger (1,092 vs 192 stalls). A slider now sets how much a non-Tesla port counts toward supply.
+- **No county-level EV counts.** Public data gives EVs by state, so each county gets the state's EVs in proportion to its population. That likely overstates rural EVs and understates cities. With only one year of registrations, growth can't be computed yet.
+- **Places with no Supercharger nearby.** 20 Alaska counties have none within the search area, so they get a placeholder distance (999 km) instead of a misleading number.
+- **Free deployment.** Vercel's Edge runtime couldn't load a module the Anthropic SDK depends on, so the AI endpoint runs on the Node.js runtime. Without an API key, Ask the data runs in demo mode with pre-written SQL for the example questions.
 
-## Resume bullets (real-data results)
+## Modifications I would make next
 
-- Built a Supercharger siting dashboard (React, DuckDB-WASM, Python) on DOE and Census data covering 16,518 DC fast stations and 3,144 counties. By counting competitor networks as partial supply, I found that counting only Tesla's own chargers overstated the shortfall nearly 6× (1,092 → 192 stalls) and narrowed the real gaps to 15 counties, led by Hawaii, the Central Valley and Tucson.
-- Added a natural-language analytics layer (Claude text-to-SQL, run client-side with a read-only guard) so non-technical users can query the data. Every answer shows its SQL.
+- **County-level EV registrations** from states that publish them (e.g. California, Washington, New York) instead of the population-share estimate.
+- **Drive time instead of straight-line distance**, using a road network, so mountains and water count.
+- **Highway through-traffic**: travel corridors need stalls even where few EVs are registered.
+- **Shared catchments**: neighboring counties currently count the same stations, so assign each EV to its nearest site to avoid double-counting supply.
+- **Peak-hour demand**: size stalls for the busiest hours and holidays, not the daily average.
+- **Several years of registrations** to show growth and forecast where gaps will open next.
+- **Site cost and grid capacity**, so the ranking says where a new site is also practical to build.
+- **AI mode with an API key**, plus a test set of questions to measure how often the generated SQL is correct.
+
+## Reading that inspired this project
+
+- [Tesla: Supercharger for Business](https://www.tesla.com/learn/supercharger-for-business): Tesla's own description of the network, including over 10 sessions per stall per day in the US.
+- [EVWire: How Tesla Supercharging utilization has grown](https://evwire.com/p/this-is-how-tesla-supercharging-utilization-data-has-grown-over-past-years): how stall utilization has climbed over the years.
+- [Basenor: Tesla Supercharger hits 9 sessions per stall daily](https://www.basenor.com/blogs/news/tesla-supercharger-hits-9-sessions-per-stall-daily-with-almost-no-wait): record utilization with very low wait rates.
+- [NREL: Building the 2030 National Charging Network](https://www2.nrel.gov/news/program/2023/building-the-2030-national-charging-network): the national estimate of how many fast-charging ports the U.S. will need.
+- [DuckDB-Wasm: Efficient Analytical SQL in the Browser](https://duckdb.org/2021/10/29/duckdb-wasm): the idea behind running the whole dashboard's SQL in the browser.
 
 ## Project structure
 
